@@ -47,11 +47,6 @@ def clean_text(s):
     return s.replace("\x00", "").strip()
 
 
-
-
-
-
-
 # ================= DB CONFIG =================
 
 
@@ -64,6 +59,8 @@ DB = dict(
 )
 TABLE = "camera_inspection"
 last_data = None
+
+
 
 
 class ZoomableImageView(QGraphicsView):
@@ -576,6 +573,11 @@ class Operator(QWidget):
         TextToast("Waiting for gear in position", self).show_bottom()
         self.reset_batch_serial_style()
 
+    def on_capture_clicked(self):
+        # SAME AS ENTER KEY
+        self.on_enter_key()
+
+
     def __init__(self):
         super().__init__()
         self.camera_paused = False
@@ -695,22 +697,48 @@ class Operator(QWidget):
         lay.addWidget(self.wo)
         lay.addLayout(grid)
         lay.addWidget(self.preview)
+        # ---- Capture Button ----
+        self.btn_capture = QPushButton(" CAPTURE")
+        self.btn_capture.setFixedHeight(45)
+        self.btn_capture.setStyleSheet("""
+            QPushButton {
+                background:#ff9800;
+                color:black;
+                font-size:16px;
+                font-weight:bold;
+                border-radius:6px;
+            }
+            QPushButton:hover {
+                background:#f57c00;
+            }
+        """)
 
-    def make_static_image(self, img_bytes, title):
+        self.btn_capture.clicked.connect(self.on_capture_clicked)
+
+        lay.addWidget(self.btn_capture)
+
+
+    def make_scaled_image(self, img_bytes, title):
         title_lbl = QLabel(title)
         title_lbl.setAlignment(Qt.AlignCenter)
-        title_lbl.setStyleSheet("font-weight:bold;font-size:15px;")
+        title_lbl.setStyleSheet("font-weight:bold;font-size:14px;")
 
         img_lbl = QLabel()
         img_lbl.setAlignment(Qt.AlignCenter)
-        img_lbl.setMinimumSize(380, 320)
         img_lbl.setStyleSheet("background:black;")
+
+        img_lbl.setFixedSize(300, 220)
+  
 
         if img_bytes:
             pix = QPixmap()
             pix.loadFromData(bytes(img_bytes))
             img_lbl.setPixmap(
-                pix.scaled(380, 320, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                pix.scaled(
+                    img_lbl.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation
+                )
             )
         else:
             img_lbl.setText("No Image")
@@ -723,6 +751,7 @@ class Operator(QWidget):
         w = QWidget()
         w.setLayout(lay)
         return w
+
 
     def mark_all_green(self):
         for _, le, _ in self.inputs.values():
@@ -749,61 +778,50 @@ class Operator(QWidget):
     def show_ok_notok_dialog(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("Inspection Result")
-        dlg.resize(1200, 600)
+
+        # ✅ TABLET SIZE (AUTO)
+        screen = QApplication.primaryScreen().availableGeometry()
+        dlg.resize(
+            int(screen.width() * 0.65),
+            int(screen.height() * 0.55)
+            )
+
 
         main = QVBoxLayout(dlg)
 
         # ---------- IMAGE GRID ----------
         grid = QGridLayout()
-        grid.setSpacing(10)
+        grid.setSpacing(8)
+        grid.setContentsMargins(10, 10, 10, 10)
 
-        grid.addWidget(self.make_static_image(self.captured_img, "Color Image"), 0, 0)
-        grid.addWidget(self.make_static_image(self.front_img, "Front MPI"), 0, 1)
-        grid.addWidget(self.make_static_image(self.back_img, "Back MPI"), 0, 2)
+        grid.addWidget(self.make_scaled_image(self.captured_img, "Color Image"), 0, 0)
+        grid.addWidget(self.make_scaled_image(self.front_img, "Front MPI"), 0, 1)
+        grid.addWidget(self.make_scaled_image(self.back_img, "Back MPI"), 0, 2)
 
         main.addLayout(grid)
 
-        # ---------- BUTTON ROW ----------
+        # ---------- BUTTONS ----------
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
 
         btn_ok = QPushButton("OK")
         btn_ng = QPushButton("NOT OK")
 
-        btn_ok.setFixedSize(160, 45)
-        btn_ng.setFixedSize(160, 45)
+        btn_ok.setFixedSize(140, 40)
+        btn_ng.setFixedSize(140, 40)
 
         btn_ok.setStyleSheet(
-            """
-            QPushButton {
-                background:#2e7d32;
-                color:white;
-                font-size:16px;
-                font-weight:bold;
-                border-radius:6px;
-            }
-            QPushButton:hover { background:#1b5e20; }
-        """
+            "background:#2e7d32;color:white;font-size:15px;font-weight:bold;"
         )
-
         btn_ng.setStyleSheet(
-            """
-            QPushButton {
-                background:#c62828;
-                color:white;
-                font-size:16px;
-                font-weight:bold;
-                border-radius:6px;
-            }
-            QPushButton:hover { background:#8e0000; }
-        """
+            "background:#c62828;color:white;font-size:15px;font-weight:bold;"
         )
 
         btn_ok.clicked.connect(lambda: self.final_save("OK", dlg))
         btn_ng.clicked.connect(lambda: self.final_save("NOT_OK", dlg))
 
         btn_layout.addWidget(btn_ok)
-        btn_layout.addSpacing(30)
+        btn_layout.addSpacing(20)
         btn_layout.addWidget(btn_ng)
         btn_layout.addStretch()
 
@@ -811,6 +829,7 @@ class Operator(QWidget):
         main.addLayout(btn_layout)
 
         dlg.exec()
+
 
     def highlight_batch_serial_red(self):
         self.inputs["unique"][1].setStyleSheet(
@@ -831,6 +850,7 @@ class Operator(QWidget):
     def final_save(self, status, dlg):
         dlg.close()
 
+        #  READ DATA FIRST (IMPORTANT)
         data = {
             "emp": clean_text(self.emp.text()),
             "wo": clean_text(self.wo.text()),
@@ -840,29 +860,34 @@ class Operator(QWidget):
             "unique": clean_text(self.inputs["unique"][1].text()),
         }
 
-        save_record(data, status, self.captured_img, self.front_img, self.back_img)
+        #  SAVE TO DATABASE
+        save_record(
+            data,
+            status,
+            self.captured_img,
+            self.front_img,
+            self.back_img,
+        )
 
-        TextToast(f"{status} saved | Batch {data['unique']}", self).show_bottom()
-
-
+        #  NOW CLEAR INPUTS (SAFE)
         for _, le, _ in self.inputs.values():
             le.blockSignals(True)
             le.clear()
-            le.setStyleSheet(
-                "background:white;color:black;border:1px solid #999;"
-            )
+            le.setStyleSheet("background:white;color:black;border:1px solid #999;")
             le.blockSignals(False)
 
+        TextToast(f"{status} saved | Batch {data['unique']}", self).show_bottom()
 
         self.captured_img = None
+        self.duplicate_detected = False
 
-        #  READY FOR NEXT GEAR (resume socket)
+        # resume socket
         if self.socket_thread:
             self.socket_thread.resume()
 
-        self.duplicate_detected = False
-
         self.record_saved.emit()
+
+
 
     def retry_folder_check(self):
         exts = ("bmp", "jpg", "png")
@@ -957,7 +982,7 @@ class Operator(QWidget):
         # start folder polling
         self.folder_timer = QTimer(self)
         self.folder_timer.timeout.connect(self.retry_folder_check)
-        self.folder_timer.start(1000)  # check every 1 second
+        self.folder_timer.start(200)  # check every 1 second
 
         TextToast("Waiting for MPI images", self).show_bottom()
 
@@ -1250,7 +1275,7 @@ class Report(QWidget):
         left.addWidget(self.to_dt)
         left.addWidget(QLabel("Status"))
         left.addWidget(self.status)
-        left.addWidget(QLabel("Unique No"))
+        left.addWidget(QLabel("Batch Number"))
         self.search_unique = QLineEdit()
         left.addWidget(self.search_unique)
 
@@ -1339,7 +1364,7 @@ class Report(QWidget):
     def show_three_image_dialog(self, color_img, front_img, back_img):
         dlg = QDialog(self)
         dlg.setWindowTitle("Inspection Images")
-        dlg.resize(1200, 450)
+        dlg.resize(900, 500)
 
         main_layout = QHBoxLayout(dlg)
 
